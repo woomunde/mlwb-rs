@@ -1,0 +1,124 @@
+name: Build Windows
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch: {}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust (stable — windows-latest already has VS Build Tools / MSVC linker)
+        run: |
+          rustup show
+          rustc --version
+          cargo --version
+
+      - name: Setup Node.js (for Monaco + tauri build)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Monaco into src/monaco (npmmirror mirror)
+        shell: pwsh
+        run: |
+          $env:npm_config_registry = "https://registry.npmmirror.com"
+          $src = Join-Path $PWD "src"
+          $tmp = Join-Path $src ".mono_tmp"
+          $dst = Join-Path $src "monaco"
+          # 清空旧目标目录避免递归冲突
+          if (Test-Path $dst) { Remove-Item $dst -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          Push-Location $tmp
+          npm init -y 2>$null | Out-Null
+          npm install monaco-editor@0.52.2 --no-save
+          if ($LASTEXITCODE -ne 0) { Write-Error "monaco npm install failed"; exit 1 }
+          Pop-Location
+          $vsSrc = Join-Path $tmp "node_modules\monaco-editor\min\vs"
+          if (-not (Test-Path $vsSrc)) { Write-Error "monaco vs source missing at $vsSrc"; exit 1 }
+          New-Item -ItemType Directory -Force -Path (Join-Path $dst "vs") | Out-Null
+          Copy-Item -Path $vsSrc\* -Destination (Join-Path $dst "vs") -Recurse -Force
+          if (-not (Test-Path (Join-Path $dst "vs\loader.js"))) { Write-Error "loader.js missing"; exit 1 }
+          if (-not (Test-Path (Join-Path $dst "vs\editor\editor.main.js"))) { Write-Error "editor.main.js missing"; exit 1 }
+          $cnt = (Get-ChildItem (Join-Path $dst "vs") -Recurse -File | Measure-Object).Count
+          Write-Output "Monaco installed: $cnt files under $dst"
+
+      - name: Verify MSVC link.exe present
+        shell: pwsh
+        run: |
+          $link = Get-ChildItem -Path "C:\Program Files (x86)\Microsoft Visual Studio","C:\Program Files\Microsoft Visual Studio" -Recurse -Filter link.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $link) { Write-Error "MSVC link.exe not found"; exit 1 }
+          Write-Output "link.exe: $($link.FullName)"
+
+      # ── M5：用 tauri build 生成 NSIS 安装包 ─────────────────────────
+      - name: Install NSIS (choco)
+        shell: pwsh
+        run: |
+          # windows-latest 镜像的 NSIS 版本不稳定，choco 安装最可靠
+          choco install nsis -y --no-progress 2>&1
+          if ($LASTEXITCODE -ne 0) { Write-Error "choco install nsis failed"; exit 1 }
+          $nsisDir = "C:\Program Files (x86)\NSIS"
+          if (-not (Test-Path (Join-Path $nsisDir "makensis.exe"))) {
+            Write-Error "makensis.exe not found after choco install"; exit 1
+          }
+          $env:Path = "$nsisDir;" + $env:Path
+          Write-Output ("NSIS installed: " + (makensis -VERSION))
+
+      - name: Build NSIS installer (tauri build)
+        working-directory: src-tauri
+        shell: pwsh
+        run: |
+          $env:CARGO_INCREMENTAL = "0"
+          # 确保 makensis 在 PATH（choco 安装后写入系统 PATH，但 CI session 需手动加）
+          $nsisDir = "C:\Program Files (x86)\NSIS"
+          if (Test-Path (Join-Path $nsisDir "makensis.exe")) {
+            $env:Path = "$nsisDir;" + $env:Path
+          }
+          # 安装 tauri-cli（正确语法：--version "^2.0.0"）
+          cargo install tauri-cli --version "^2.0.0" --locked 2>&1
+          if ($LASTEXITCODE -ne 0) { Write-Error "cargo install tauri-cli failed"; exit 1 }
+          # 执行 tauri build（生成 NSIS 安装包）
+          cargo tauri build 2>&1
+          if ($LASTEXITCODE -ne 0) { Write-Error "tauri build failed"; exit 1 }
+
+      # tauri build 输出路径（Tauri 2 默认：src-tauri/target/release/bundle/nsis/）
+      - name: Locate NSIS installer
+        shell: pwsh
+        run: |
+          # Tauri 2 NSIS 安装包路径（install-mode: currentUser → Setup-*.exe）
+          $nsisDir = Join-Path $PWD "src-tauri\target\release\bundle\nsis"
+          if (-not (Test-Path $nsisDir)) { Write-Error "NSIS bundle dir not found: $nsisDir"; exit 1 }
+          $installer = Get-ChildItem -Path $nsisDir -Filter "Switcher*.exe" | Select-Object -First 1
+          if (-not $installer) { Write-Error "NSIS installer .exe not found in $nsisDir"; exit 1 }
+          Write-Output "NSIS installer: $($installer.FullName) ($([math]::Round($installer.Length/1MB,2)) MB)"
+          # 复制到 dist 供 artifact 上传
+          New-Item -ItemType Directory -Force -Path (Join-Path $PWD "dist\switcher-installer") | Out-Null
+          Copy-Item $installer.FullName (Join-Path $PWD "dist\switcher-installer\") -Force
+          Write-Output "Copied to dist/switcher-installer/"
+
+      # ── 绿色便携包（保留原有行为，方便无安装需求）──────────────────
+      - name: Package portable bundle
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path .\dist\switcher
+          # 从 tauri build 产物取 exe（NSIS 包内已内嵌前端，但这里需要独立 exe）
+          $exeSrc = Join-Path $PWD "src-tauri\target\release\switcher.exe"
+          if (-not (Test-Path $exeSrc)) { Write-Error "release exe not found: $exeSrc"; exit 1 }
+          Copy-Item $exeSrc .\dist\switcher\
+          Copy-Item .\src\* .\dist\switcher\ -Recurse -Force
+
+      - name: Upload portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: switcher-portable
+          path: dist/switcher
+
+      - name: Upload NSIS installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: switcher-installer
+          path: dist/switcher-installer

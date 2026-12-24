@@ -1,0 +1,18 @@
+# Rust / Tauri
+target/
+Cargo.lock
+**/*.rs.bk
+
+# Build outputs
+dist/
+release/
+node_modules/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local secrets / generated icons backup
+*.env

@@ -1,0 +1,23 @@
+[package]
+name = "switcher"
+version = "0.1.0"
+description = "Switcher: multi-provider LLM agent workbench (T3 Code parity + CN/local providers), built in Rust"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", features = ["json", "stream"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+uuid = { version = "1", features = ["v4"] }
+chrono = "0.4"
+dirs = "5"
+
+[lib]
+name = "switcher_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]

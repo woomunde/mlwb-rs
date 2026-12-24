@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Switcher · 多语言 Agent 工作台</title>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="monaco/vs/editor/editor.main.css"/>
+</head>
+<body>
+<aside id="side">
+  <div class="brand">
+    <div class="logo">S</div>
+    <div class="brand-txt"><b>Switcher</b><span>多语言 Agent 工作台</span></div>
+  </div>
+  <div class="new-thread">
+    <input id="new-thread" placeholder="新建线程…"/>
+    <button id="btn-new" title="新建线程">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+  </div>
+  <div class="side-label">线 程</div>
+  <ul id="threads"></ul>
+
+  <div id="git-panel" class="git-panel">
+    <div class="git-head">
+      <span class="git-dot" id="git-dot"></span>
+      <span id="git-branch">…</span>
+      <button id="btn-git-init" class="git-mini" title="初始化线程 worktree">初始化</button>
+    </div>
+    <div class="git-actions">
+      <button id="btn-checkpoint" class="btn-ghost">Checkpoint</button>
+      <button id="btn-diff" class="btn-ghost">Diff</button>
+    </div>
+    <div class="git-approval">
+      <label>审批档位</label>
+      <select id="approval-level">
+        <option value="supervise">监督（逐条确认）</option>
+        <option value="auto_edit">自动接受编辑</option>
+        <option value="auto_policy">自动策略（白名单）</option>
+        <option value="full">高权限（全放行）</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="side-label">Agent 驱动</div>
+  <div id="agent-panel" class="agent-panel">
+    <label>驱动</label>
+    <select id="agent-driver">
+      <option value="llm">内建 LLM（Provider 面板）</option>
+      <option value="cli">CLI Agent（外部命令）</option>
+    </select>
+    <div id="cli-preset-box" class="cli-preset-box">
+      <label>CLI 预设</label>
+      <select id="cli-preset"></select>
+      <button id="btn-agent-send" class="btn-ghost">运行 Agent</button>
+    </div>
+  </div>
+</aside>
+
+<!-- M2/M3 diff 面板（右滑出） -->
+<aside id="diff-panel">
+  <div class="diff-head">
+    <b>文件变更</b>
+    <button id="diff-close" class="btn-ghost">✕</button>
+  </div>
+  <ul id="diff-files"></ul>
+  <pre id="diff-view"></pre>
+</aside>
+
+<main>
+  <header id="topbar">
+    <select id="provider" title="Provider"></select>
+    <input id="model" placeholder="模型（默认：模型名）" spellcheck="false" title="模型"/>
+    <input id="apikey" type="password" class="grow" placeholder="API Key · sk-…（仅存本机 SQLite）" spellcheck="false"/>
+    <button id="btn-key" class="btn-ghost">保存 Key</button>
+  </header>
+
+  <!-- M3 工作区：对话/代码 双视图 -->
+  <section id="workspace">
+    <div id="view-tabs">
+      <button id="tab-chat" class="tab active">对话</button>
+      <button id="tab-code" class="tab">代码</button>
+    </div>
+
+    <div id="chat-view">
+      <section id="chat">
+        <div id="empty" class="hero">
+          <div class="hero-logo">S</div>
+          <h1>Switcher 工作台</h1>
+          <p>选择 Provider 与模型，输入问题开始对话</p>
+          <div class="hero-tags">
+            <span>DeepSeek</span><span>智谱 GLM</span><span>Kimi</span><span>Qwen</span><span>MiniMax</span>
+            <span>OpenAI</span><span>Gemini</span><span>Claude</span><span>Ollama</span><span>LM Studio</span>
+          </div>
+        </div>
+        <div id="msgs"></div>
+      </section>
+      <footer id="composer">
+        <div class="composer-box">
+          <textarea id="chat-input" rows="1" placeholder="向模型提问…（Enter 发送，Shift+Enter 换行）"></textarea>
+          <button id="btn-send" title="发送">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg>
+          </button>
+        </div>
+        <div class="composer-hint">Enter 发送 · Shift+Enter 换行 · 对话与密钥仅存本机</div>
+      </footer>
+    </div>
+
+    <div id="code-view" class="hidden">
+      <div id="fs-toolbar">
+        <button id="btn-new-file" class="btn-ghost">新建文件</button>
+        <button id="btn-save-file" class="btn-ghost">保存</button>
+        <button id="btn-del-file" class="btn-ghost">删除</button>
+        <span id="fs-cur" class="fs-cur">未打开文件</span>
+      </div>
+      <div id="code-split">
+        <div id="file-tree"></div>
+        <div id="editor"></div>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="monaco/vs/loader.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
